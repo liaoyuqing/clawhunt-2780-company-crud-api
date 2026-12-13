@@ -1,0 +1,13 @@
+$ python -m alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, create companies table with the platform-wide column convention
+
+[exit code: 0]
+
+$ python scripts/check_schema.py crm_migrate.db
+tables=['alembic_version', 'companies']
+companies_columns=['id', 'org_id', 'site_id', 'name', 'short_name', 'uscc', 'industry_code', 'staff_size', 'owner_user_id', 'lifecycle_status', 'health_score', 'health_score_at', 'created_at', 'created_by', 'updated_at', 'deleted_at']
+companies_indexes=['ix_companies_org_id', 'ix_companies_site_id', 'uq_companies_org_uscc_active']
+required_columns_missing=[]
+[exit code: 0]

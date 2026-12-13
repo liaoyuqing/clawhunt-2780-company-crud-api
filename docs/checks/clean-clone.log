@@ -1,0 +1,45 @@
+# Clean-clone verification (fictional data, offline local clone)
+# date: 2026-12-13 (Asia/Shanghai)
+
+$ git clone <project> cleanroom/repo
+
+[exit code: 0]
+
+$ python -m venv cleanroom/venv
+
+[exit code: 0]
+
+$ cleanroom-venv python -m pip install -r requirements.txt -r requirements-dev.txt
+
+[exit code: 0]
+
+$ cleanroom-venv python -m pytest tests -v --cov=app.crm.api.companies --cov=app.crm.services.company_service --cov-report=term-missing --cov-fail-under=80
+
+---------- coverage: platform win32, python 3.11.9-final-0 -----------
+Name                                  Stmts   Miss  Cover   Missing
+-------------------------------------------------------------------
+app\crm\api\companies.py                 41      0   100%
+app\crm\services\company_service.py     102     15    85%   96-100, 137-141, 193-197
+-------------------------------------------------------------------
+TOTAL                                   143     15    90%
+
+Required test coverage of 80% reached. Total coverage: 89.51%
+
+============================= 44 passed in 2.94s ==============================
+[exit code: 0]
+
+$ cleanroom-venv python -m alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, create companies table with the platform-wide column convention
+[exit code: 0]
+
+$ cleanroom-venv python scripts/export_openapi.py
+POST   /api/crm/companies                       创建企业
+GET    /api/crm/companies/{company_id}          企业详情
+PATCH  /api/crm/companies/{company_id}          局部更新企业（乐观锁）
+DELETE /api/crm/companies/{company_id}          软删除企业
+PUT    /api/crm/companies/{company_id}/health-score 回写健康分（仅服务调用方）
+POST   /api/crm/companies/{company_id}/restore  恢复 30 天内软删除的企业
+paths=4 operations=6
+[exit code: 0]

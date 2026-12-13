@@ -1,0 +1,19 @@
+$ python scripts/smoke_http.py <local-base-url>
+OK   POST create: HTTP 201 code=None
+OK   GET detail: HTTP 200 code=None
+OK   PATCH ok: HTTP 200 code=None
+OK   PATCH stale updated_at: HTTP 409 code=CRM_CONFLICT
+OK   PATCH lifecycle_status: HTTP 422 code=CRM_VALIDATION_ERROR
+OK   PATCH health_score: HTTP 422 code=CRM_VALIDATION_ERROR
+OK   PUT health-score service caller: HTTP 200 code=None
+OK   PUT health-score user caller: HTTP 403 code=IAM_FORBIDDEN
+OK   DELETE soft delete: HTTP 204 code=None
+OK   GET after delete: HTTP 404 code=CRM_COMPANY_NOT_FOUND
+OK   POST restore: HTTP 200 code=None
+OK   GET after restore: HTTP 200 code=None
+OK   GET unknown id: HTTP 404 code=CRM_COMPANY_NOT_FOUND
+OK   POST missing site_id: HTTP 422 code=CRM_VALIDATION_ERROR
+OK   GET without context: HTTP 401 code=IAM_CONTEXT_MISSING
+SMOKE RESULT: all checks passed
+
+[exit code: 0]

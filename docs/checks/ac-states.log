@@ -1,0 +1,41 @@
+# AC state log: expected vs actual, measured on 2026-12-13 (Asia/Shanghai)
+# columns: AC | item | expected | actual | evidence
+1 | pytest total | all pass | 44 passed, exit 0 | docs/checks/pytest.log
+1 | router line coverage app/crm/api/companies.py | >= 80% | 100% (41 stmts, 0 miss) | docs/checks/pytest.log
+1 | service line coverage app/crm/services/company_service.py | >= 80% | 85% (102 stmts, 15 miss) | docs/checks/pytest.log
+1 | POST create success | 201 full object | 201, org_id from context, lifecycle_status=active | docs/checks/http-smoke.log
+1 | POST create failure: missing site_id | 422 CRM_VALIDATION_ERROR | 422 CRM_VALIDATION_ERROR | docs/checks/http-smoke.log
+1 | POST create failure: duplicate uscc | 409 CRM_COMPANY_DUPLICATE | 409 CRM_COMPANY_DUPLICATE | docs/checks/pytest.log
+1 | POST create failure: org_id in body | 422 | 422 CRM_VALIDATION_ERROR | docs/checks/pytest.log
+1 | POST create failure: no write scope | 403 IAM_FORBIDDEN | 403 IAM_FORBIDDEN | docs/checks/pytest.log
+1 | GET detail success | 200 full object | 200, id/name match created record | docs/checks/http-smoke.log
+1 | GET detail failure: unknown id | 404 CRM_COMPANY_NOT_FOUND | 404 CRM_COMPANY_NOT_FOUND | docs/checks/http-smoke.log
+1 | GET detail failure: other org | 404 CRM_COMPANY_NOT_FOUND | 404 CRM_COMPANY_NOT_FOUND | docs/checks/pytest.log
+1 | PATCH success | 200, writable field changed, updated_at bumped | 200, name/staff_size changed | docs/checks/http-smoke.log
+1 | PATCH failure: stale updated_at | 409 CRM_CONFLICT | 409 CRM_CONFLICT | docs/checks/http-smoke.log
+1 | PATCH failure: read-only lifecycle_status | 422 | 422 CRM_VALIDATION_ERROR | docs/checks/http-smoke.log
+1 | PATCH failure: other org | 404 CRM_COMPANY_NOT_FOUND | 404 CRM_COMPANY_NOT_FOUND | docs/checks/pytest.log
+1 | DELETE success | 204 empty body | 204, deleted_at written | docs/checks/http-smoke.log
+1 | DELETE failure: delete twice | 404 CRM_COMPANY_NOT_FOUND | 404 CRM_COMPANY_NOT_FOUND | docs/checks/pytest.log
+1 | DELETE failure: no delete scope | 403 IAM_FORBIDDEN | 403 IAM_FORBIDDEN | docs/checks/pytest.log
+1 | restore success | 200, deleted_at null | 200, GET 200 afterwards | docs/checks/http-smoke.log
+1 | restore failure: beyond 30 days | 409 CRM_RESTORE_EXPIRED | 409 CRM_RESTORE_EXPIRED | docs/checks/pytest.log
+1 | restore failure: not deleted | 409 CRM_COMPANY_NOT_DELETED | 409 CRM_COMPANY_NOT_DELETED | docs/checks/pytest.log
+1 | restore failure: unknown id | 404 CRM_COMPANY_NOT_FOUND | 404 CRM_COMPANY_NOT_FOUND | docs/checks/pytest.log
+1 | health-score success (service caller) | 200, score + health_score_at written | 200, score=88, health_score_at set | docs/checks/http-smoke.log
+1 | health-score failure: user caller | 403 IAM_FORBIDDEN | 403 IAM_FORBIDDEN | docs/checks/http-smoke.log
+1 | health-score failure: score out of range | 422 CRM_VALIDATION_ERROR | 422 for -1/101/1000/string | docs/checks/pytest.log
+1 | health-score failure: unknown id | 404 CRM_COMPANY_NOT_FOUND | 404 CRM_COMPANY_NOT_FOUND | docs/checks/pytest.log
+1 | HTTP smoke over real uvicorn | 15/15 checks pass | 15 OK, exit 0 | docs/checks/http-smoke.log
+1 | OpenAPI document | 6 operations | 6 operations rendered, 4 paths | docs/checks/openapi-render.log
+2 | PATCH with stale updated_at | 409 CRM_CONFLICT | 409, details.expected_updated_at = current row value | docs/checks/pytest.log
+2 | DB row after rejected PATCH | name and updated_at unchanged | name=第一版名称, updated_at equals successful PATCH value | docs/checks/pytest.log
+2 | optimistic lock assertion | test reads row via SQLAlchemy session after 409 | test_patch_with_stale_updated_at_returns_409_and_keeps_row PASSED | docs/checks/pytest.log
+3 | PATCH lifecycle_status | 422 | 422 CRM_VALIDATION_ERROR, message names read-only field | docs/checks/pytest.log
+3 | PATCH health_score | 422 | 422 CRM_VALIDATION_ERROR | docs/checks/pytest.log
+3 | DB unchanged after 422 | lifecycle_status=active, health_score null | active / null | docs/checks/pytest.log
+4 | GET after soft delete | 404 | 404 CRM_COMPANY_NOT_FOUND | docs/checks/http-smoke.log
+4 | restore within window then GET | restore 200, GET 200 | restore 200, GET 200 | docs/checks/http-smoke.log
+4 | restore after 31 days (frozen time) | 409 CRM_RESTORE_EXPIRED, deleted_at kept | 409, deleted_at=2026-05-01T09:00:05 | docs/checks/pytest.log
+4 | restore after 29 days (frozen time) | 200 | 200, deleted_at null | docs/checks/pytest.log
+4 | frozen time implementation | freezegun freeze_time at create/delete/restore | 3 freeze points in test_companies_delete_restore.py | tests/test_companies_delete_restore.py

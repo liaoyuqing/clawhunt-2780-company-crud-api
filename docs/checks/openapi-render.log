@@ -1,0 +1,6 @@
+$ python scripts/screenshot_openapi.py <local-docs-url> docs/screenshots/openapi-docs.png
+page_title=Membership Space CRM - Company API - Swagger UI
+operations_rendered=6
+screenshot=docs/screenshots/openapi-docs.png
+
+[exit code: 0]
