@@ -15,7 +15,7 @@
 | pytest / pytest-cov / pytest-asyncio | 8.4.2 / 6.0.0 / 1.5.0 | 接口测试、行覆盖率与 async 用例 |
 | httpx | 0.28.1 | 异步 ASGI 客户端 |
 | freezegun | 1.5.5 | 冻结时间测试（30 天恢复窗口） |
-| 数据库 | SQLite（测试）/ PostgreSQL 16（生产） | 测试用内存库；生产 DSN 由环境变量注入 |
+| 数据库 | PostgreSQL 16.16（验收，psycopg 3.2.3）/ SQLite（本地快速回退） | 设置 TEST_DATABASE_URL 即连 PostgreSQL 16 并用 Alembic 建表；无需连接串时用内存 SQLite |
 
 ## 2. 目录结构
 
@@ -32,7 +32,7 @@ app/
   crm/schemas/company.py      Pydantic v2 schema 与只读字段约束
   crm/services/company_service.py  校验、查重、乐观锁、软删除、恢复
 alembic/versions/0001_create_companies.py
-scripts/                      OpenAPI 导出、截图、真实 HTTP 冒烟、schema 检查
+scripts/                      OpenAPI 导出、截图、真实 HTTP 冒烟、schema 检查、PG16 语义检查
 tests/                        44 个接口测试（pytest + httpx）
 docs/checks/                  实测日志；docs/screenshots/ 文档截图
 static/swagger/               本地 Swagger UI 资源（5.17.14，Apache-2.0）
@@ -46,41 +46,48 @@ python -m pip install -r requirements-dev.txt
 
 实测 Python 3.11.9 下依赖均可安装；若依赖已存在，pip 输出全部为 `Requirement already satisfied`。
 
-## 4. 运行
+## 4. 运行与验收数据库（PostgreSQL 16）
 
-默认数据库是当前目录下的 SQLite 文件，无需外部服务。
+**本单验收数据库是 PostgreSQL 16**（实测 16.16）。连接信息只从环境变量读取，仓库里没有任何 DSN、口令或地址。
+应用、迁移、pytest 与冒烟共用同一个 URL 模板
+`postgresql+psycopg://<user>:<password>@<host>:<port>/<database>`；口令中的特殊字符按 URL 规则编码
+（例如 `#` 写成 `%23`）。`alembic/env.py` 从 `CRM_DATABASE_URL` 读 DSN，并在交给 ConfigParser
+之前把 `%` 再转义成 `%%`，因此百分号编码的口令可以直接放在环境变量里。
+
+准备一个空库；或者用有权限的账号建一个专用空 schema（本单实测方式），并在 URL 查询串里指定 search_path：
+
+```sql
+CREATE SCHEMA crm2780_pg16;
+```
 
 ```powershell
+$env:CRM_DATABASE_URL = "postgresql+psycopg://<user>:<password>@<host>:<port>/<database>?options=-csearch_path%3Dcrm2780_pg16"
+$env:TEST_DATABASE_URL = $env:CRM_DATABASE_URL   # pytest 用；优先于 DATABASE_URL
 python -m alembic upgrade head
 python -m uvicorn app.main:app --port 8000
 ```
 
-预期输出：
-
-```
-INFO  [alembic.runtime.migration] Running upgrade  -> 0001, create companies table ...
-INFO:     Uvicorn running on the configured port
-INFO:     Application startup complete.
-```
-
+`alembic upgrade head` 预期输出 `Context impl PostgresqlImpl.`、`Will assume transactional DDL.`、
+`Running upgrade  -> 0001, create companies table ...` 并 exit 0；表与部分唯一索引都建在该 schema 下。
 启动后访问 8000 端口的 `/docs` 查看 OpenAPI 文档（Swagger UI 资源随仓库分发，不依赖公网 CDN）。
 
 环境变量：
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `CRM_DATABASE_URL` | `sqlite+pysqlite:///./crm_companies.db` | SQLAlchemy DSN；生产填 PostgreSQL 16 的 DSN |
+| `CRM_DATABASE_URL` | `sqlite+pysqlite:///./crm_companies.db` | 应用、Alembic、uvicorn 与冒烟使用的 DSN；验收填 PostgreSQL 16 DSN |
+| `TEST_DATABASE_URL` | 未设置 | pytest 专用 DSN；设置且为 PostgreSQL 时走 PG16 分支（Alembic 建表 + 每用例 TRUNCATE） |
+| `DATABASE_URL` | 未设置 | pytest 的备用变量名，仅在 TEST_DATABASE_URL 未设置时生效 |
 | `CRM_API_TITLE` | `Membership Space CRM - Company API` | OpenAPI 标题 |
 
-PostgreSQL 16 示例（口令只从环境变量读取，不入库）：
+**测试连接串优先级：`TEST_DATABASE_URL` > `DATABASE_URL` > 本地 SQLite 内存回退。**
+pytest 不直接读 `CRM_DATABASE_URL`，避免误把测试指向应用库；但 PG 分支执行 `alembic upgrade head` 时会把
+同一个测试 DSN 通过子进程的 `CRM_DATABASE_URL` 传给 Alembic。上述两个测试变量若设置了非 PostgreSQL 连接串，
+fixture 直接报错，不会静默改用 SQLite。两者都未设置时，才使用内存 SQLite（`create_all`）做本地快速回退。
 
-```powershell
-$env:CRM_DATABASE_URL = "postgresql+psycopg://<user>:<password>@<host>:5432/<database>"
-python -m alembic upgrade head
-```
-
-迁移 0001 使用 `postgresql_where` 建部分唯一索引（`deleted_at IS NULL`），在本机 SQLite 上同样生效；
-本单验收不要求 PostgreSQL 语义，测试与冒烟均使用 SQLite。
+不设置连接串时的 SQLite 回退只用于本机快速跑测；**本单验收以 PostgreSQL 16 的日志为准**：迁移 0001 用
+`postgresql_where` 建的部分唯一索引、软删后同 USCC 重建与恢复冲突、乐观锁的 `updated_at` 比较与写回
+都在 PostgreSQL 16 上实际执行，见第 10–12 节与 `docs/checks/*-pg16.log`。
 
 ## 5. 端点表
 
@@ -129,8 +136,14 @@ python -m alembic upgrade head
 `uq_companies_org_uscc_active` 是带 `deleted_at IS NULL` 条件的分部唯一索引，
 因此软删除后可以用同一 USCC 重新创建，恢复时若 USCC 已被占用返回 409。
 
-迁移命令：`python -m alembic upgrade head`。实测输出见 `docs/checks/alembic.log`，
-其中 `required_columns_missing=[]` 由 `scripts/check_schema.py` 对迁移后的库实测。
+迁移命令：`python -m alembic upgrade head`。**PostgreSQL 16 实测**见 `docs/checks/alembic-pg16.log`：
+`Context impl PostgresqlImpl.`、`Running upgrade  -> 0001`、`alembic_version -> ['0001']`、
+`required_columns_missing -> []`、`partial_unique_index_deleted_at_is_null -> True`，索引原文为
+`CREATE UNIQUE INDEX uq_companies_org_uscc_active ON ... USING btree (org_id, uscc) WHERE (deleted_at IS NULL)`。
+同一日志还记录了 PostgreSQL 上直接执行 SQL 的约束探针：重复活跃 USCC 被数据库以
+`sqlstate=23505 constraint=uq_companies_org_uscc_active` 拒绝；同 USCC 的软删除行可插入且可多条；
+另一 org 的活跃同 USCC 可插入；探针事务回滚后残留 0 行。`scripts/pg16_semantics_check.py` 只读检查结构、
+写探针全部回滚。`docs/checks/alembic.log` 是上一版无连接串的 SQLite 回退记录（`SQLiteImpl`），仅留作对照。
 
 ## 9. IAM 对接点
 
@@ -147,14 +160,28 @@ python -m alembic upgrade head
 
 ## 10. 测试与覆盖率
 
+### 10.1 PostgreSQL 16（验收）
+
+数据库已按第 4 节准备好（空库/空 schema），设置 `TEST_DATABASE_URL` 与 `CRM_DATABASE_URL` 指向同一 PG16 实例后：
+
 ```powershell
-python -m pytest tests -v --cov=app.crm.api.companies --cov=app.crm.services.company_service --cov-report=term-missing --cov-fail-under=80
+python -m pytest tests -v -s --cov=app.crm.api.companies --cov=app.crm.services.company_service --cov-report=term-missing --cov-fail-under=80
 ```
 
-实测（2026-12-13，Python 3.11.9）：
+`tests/conftest.py` 的 PostgreSQL 分支：会话级 fixture 先执行真实的 `python -m alembic upgrade head` 建表
+（PG 分支绝不调用 `create_all`）；随后每个用例前后各执行一次 `TRUNCATE TABLE companies` 做隔离；
+`session_factory`、`db`、`client` 与 FastAPI 的 `get_db` 覆盖全部绑定同一个 PostgreSQL engine。
+`-s` 让 fixture 打印的 Alembic 原始输出出现在日志里（省略亦可）。
+
+实测（2026-12-19 20:45 UTC+8，Python 3.11.9 / pytest 8.4.2 / psycopg 3.2.3 / PostgreSQL 16.16，
+在按 requirements-dev.txt 装的干净 venv 里运行；全新空 schema，由 fixture 调 Alembic 建表）：
 
 ```
-44 passed in 7.98s
+[pg fixture] alembic upgrade head -> exit 0
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, create companies table ...
+44 passed in 47.83s
 
 Name                                  Stmts   Miss  Cover
 app\crm\api\companies.py                 41      0   100%
@@ -164,6 +191,16 @@ Required test coverage of 80% reached. Total coverage: 89.51%
 [exit code: 0]
 ```
 
+原始输出：`docs/checks/pytest-pg16.log`（44 passed、EXIT 0）。在同一已迁移 schema 上再跑一次，原始输出
+`docs/checks/pytest-pg16-rerun.log` 仍为 44 passed、EXIT 0（Alembic 已在 head 时不再 Running upgrade），
+证明用例之间数据隔离、套件可重复运行。
+
+### 10.2 本地 SQLite 回退（无连接串时）
+
+不设置 `TEST_DATABASE_URL` / `DATABASE_URL` 时，每个用例各自创建并销毁一个内存 SQLite 库
+（`create_all`），命令同上（可省 `-s`）。`docs/checks/pytest.log` 是 2026-12-13 的历史实测
+（44 passed，100% / 85% / 89.51%，exit code 0）。SQLite 回退只用于无数据库的快速本地跑测，不是验收数据库。
+
 router 与 service 两个文件均不低于 80%（100% / 85%）。service 未覆盖的 15 行是三处
 `IntegrityError` 兜底分支（并发写入触发唯一约束时的回滚），正常路径由查重前置检查覆盖。
 
@@ -171,9 +208,13 @@ router 与 service 两个文件均不低于 80%（100% / 85%）。service 未覆
 
 | 文件 | 内容 |
 | --- | --- |
-| `docs/checks/pytest.log` | 44 个用例逐条结果、覆盖率表、退出码 |
-| `docs/checks/http-smoke.log` | 对真实 uvicorn 进程的 15 步 HTTP 冒烟（含 6 端点成功与失败） |
-| `docs/checks/alembic.log` | 迁移 0001 执行与迁移后表/列/索引实测 |
+| `docs/checks/pytest-pg16.log` | **PostgreSQL 16 验收**：fixture 调 Alembic 建表、44 个用例逐条 PASSED、覆盖率表、EXIT 0 |
+| `docs/checks/pytest-pg16-rerun.log` | PostgreSQL 16 同一 schema 重跑：44 passed、EXIT 0（可重复性） |
+| `docs/checks/http-smoke-pg16.log` | **PostgreSQL 16 验收**：真实 uvicorn + PG16，15 步 HTTP 冒烟、EXIT 0、库内行数 0→1 与字段核对 |
+| `docs/checks/alembic-pg16.log` | **PostgreSQL 16 验收**：PostgresqlImpl 迁移 0001 输出、版本/列/索引定义、部分唯一索引与约束探针 |
+| `docs/checks/pytest.log` | 上一版本地 SQLite 回退历史记录：44 个用例逐条结果、覆盖率表、退出码 |
+| `docs/checks/http-smoke.log` | 上一版 SQLite 回退历史记录：对真实 uvicorn 进程的 15 步 HTTP 冒烟 |
+| `docs/checks/alembic.log` | 上一版 SQLite 回退历史记录：迁移 0001 与表/列/索引实测（SQLiteImpl） |
 | `docs/checks/openapi-operations.log` | OpenAPI 6 个 operation 的方法与路径 |
 | `docs/checks/openapi-render.log` | Swagger UI 页面标题、渲染出的 operation 数、截图路径 |
 | `docs/checks/environment.log` | 解释器与依赖实测版本 |
@@ -184,14 +225,25 @@ router 与 service 两个文件均不低于 80%（100% / 85%）。service 未覆
 
 ## 12. 真实 HTTP 冒烟
 
-先按第 4 节启动服务，再执行：
+先按第 4 节在 PostgreSQL 16 上迁移并把 `CRM_DATABASE_URL` 指向该库，启动 uvicorn；再执行真正的 HTTP 客户端脚本：
 
 ```powershell
 python scripts/smoke_http.py <base-url>
 ```
 
-脚本覆盖 6 个端点的成功与失败共 15 步，任何一步状态码或错误码不符即以非 0 退出；
-实测输出 15 行 `OK` 与 `SMOKE RESULT: all checks passed`，见 `docs/checks/http-smoke.log`。
+脚本只是 `httpx` 客户端，接口与 service 语义未改动；应用是否连 PG16 完全由 uvicorn 进程的
+`CRM_DATABASE_URL` 决定。本次实测（2026-12-19，`docs/checks/http-smoke-pg16.log`）：
+
+- 冒烟前 DB 侧：`select version() -> PostgreSQL 16.16 ...`，`current_schema() -> crm2780_pg16`，
+  `alembic_version -> ['0001']`，`companies_row_count -> 0`；
+- `python scripts/smoke_http.py <base-url>`：6 个端点成功与失败共 15 步全部 `OK`，末行
+  `SMOKE RESULT: all checks passed`，`[exit code: 0]`；
+- 冒烟后同一 schema 的 DB 侧：`companies_row_count -> 1`，该行 `staff_size=260`、`health_score=88`、
+  `deleted_at=None`、`lifecycle_status=active`（即经由真实 HTTP 创建→更新→删→恢复后的终态）。
+
+脚本会以固定虚构 USCC 创建 1 条记录；在同一 schema 上重跑冒烟前，请先清空 `companies`
+（例如用数据库客户端执行 `TRUNCATE TABLE companies`，或重建 schema）。上一版 SQLite 回退的
+15 步历史输出见 `docs/checks/http-smoke.log`。
 
 ## 13. 数据与保密
 
@@ -204,4 +256,4 @@ python scripts/smoke_http.py <base-url>
 - IAM 为接口桩，scope 与 org 由网关头传入；真实鉴权在 S2-IAM 合入时替换，对接点见第 9 节。
 - 30 天恢复窗口由 freezegun 冻结时间验证，未依赖真实等待。
 - 健康分接口的“只允许服务调用方”由 `X-Caller-Type: service` 断言；生产应由网关签发该头。
-- 测试与冒烟使用 SQLite；PostgreSQL 16 的连接与迁移配置已提供，但不在本单 AC 的实测范围内。
+- 本单验收库为 PostgreSQL 16.16：Alembic 迁移、44 个 pytest 用例与 15 步真实 HTTP 冒烟均在 PostgreSQL 16 上实跑（见第 10–12 节日志）；无连接串时的 SQLite 内存库仅是本地快速回退，不代表验收数据库。本单业务表无向量列，未使用 pgvector。

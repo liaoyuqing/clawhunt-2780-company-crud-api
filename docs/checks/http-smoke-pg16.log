@@ -1,0 +1,40 @@
+# PostgreSQL 16 real HTTP smoke evidence
+# captured: 2026-12-19T20:46:52+08:00
+# uvicorn app.main:app ran as a separate process on the local loopback with CRM_DATABASE_URL pointing at the same migrated PostgreSQL 16 schema; base URL, address and credentials redacted.
+# App server was started with the pinned clean-room venv (uvicorn 0.32.1); the smoke client is scripts/smoke_http.py.
+
+# DB-side state before smoke
+$ python scripts/pg16_semantics_check.py --rows-only
+select version() -> PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_schema() -> crm2780_pg16
+alembic_version -> ['0001']
+companies_row_count -> 0
+[exit code: 0]
+
+$ python scripts/smoke_http.py <base-url>
+OK   POST create: HTTP 201 code=None
+OK   GET detail: HTTP 200 code=None
+OK   PATCH ok: HTTP 200 code=None
+OK   PATCH stale updated_at: HTTP 409 code=CRM_CONFLICT
+OK   PATCH lifecycle_status: HTTP 422 code=CRM_VALIDATION_ERROR
+OK   PATCH health_score: HTTP 422 code=CRM_VALIDATION_ERROR
+OK   PUT health-score service caller: HTTP 200 code=None
+OK   PUT health-score user caller: HTTP 403 code=IAM_FORBIDDEN
+OK   DELETE soft delete: HTTP 204 code=None
+OK   GET after delete: HTTP 404 code=CRM_COMPANY_NOT_FOUND
+OK   POST restore: HTTP 200 code=None
+OK   GET after restore: HTTP 200 code=None
+OK   GET unknown id: HTTP 404 code=CRM_COMPANY_NOT_FOUND
+OK   POST missing site_id: HTTP 422 code=CRM_VALIDATION_ERROR
+OK   GET without context: HTTP 401 code=IAM_CONTEXT_MISSING
+SMOKE RESULT: all checks passed
+[exit code: 0]
+
+# DB-side state after smoke (the same PostgreSQL 16 schema)
+$ python scripts/pg16_semantics_check.py --rows-only
+select version() -> PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_schema() -> crm2780_pg16
+alembic_version -> ['0001']
+companies_row_count -> 1
+row -> {'uscc': '91310000MA1FL0XX7N', 'name': '星海智造科技有限公司', 'short_name': '星海智造', 'staff_size': 260, 'health_score': 88, 'lifecycle_status': 'active', 'deleted_at': None, 'updated_at': datetime.datetime(2026, 12, 19, 12, 46, 56, 130583)}
+[exit code: 0]

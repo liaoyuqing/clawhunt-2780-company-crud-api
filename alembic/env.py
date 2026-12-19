@@ -17,7 +17,10 @@ if config.config_file_name is not None:
 
 database_url = os.getenv("CRM_DATABASE_URL")
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    # ConfigParser interpolates "%" when the value is read back, so a
+    # percent-encoded password (for example "%23" for "#") must be doubled
+    # before it is stored; the URL itself stays exactly as provided.
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

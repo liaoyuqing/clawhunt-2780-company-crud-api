@@ -1,0 +1,77 @@
+# PostgreSQL 16 pytest evidence
+# captured: 2026-12-19T20:45:37+08:00
+# Environment: TEST_DATABASE_URL (highest priority) and CRM_DATABASE_URL both pointed at the PostgreSQL 16 test schema; URL/credentials redacted.
+# The conftest PostgreSQL branch runs 'python -m alembic upgrade head' once per session on the existing empty schema, never create_all; each test is isolated by TRUNCATE.
+
+$ python -m pytest tests -v -s --cov=app.crm.api.companies --cov=app.crm.services.company_service --cov-report=term-missing --cov-fail-under=80
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-8.4.2, pluggy-1.7.0 -- E:\AI接单\Clawhunt\delivery\work\2780\cleanroom\venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AI接单\Clawhunt\delivery\work\2780\project
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0, cov-6.0.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 44 items
+
+tests/test_companies_create.py::test_create_returns_201_with_full_object 
+[pg fixture] alembic upgrade head -> exit 0
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, create companies table with the platform-wide column convention
+PASSED
+tests/test_companies_create.py::test_create_without_site_id_returns_422 PASSED
+tests/test_companies_create.py::test_create_with_org_id_in_body_returns_422 PASSED
+tests/test_companies_create.py::test_create_duplicate_uscc_returns_409 PASSED
+tests/test_companies_create.py::test_same_uscc_is_allowed_in_another_org PASSED
+tests/test_companies_create.py::test_create_without_write_scope_returns_403 PASSED
+tests/test_companies_create.py::test_create_without_context_returns_401 PASSED
+tests/test_companies_delete_restore.py::test_soft_delete_then_restore_round_trip PASSED
+tests/test_companies_delete_restore.py::test_delete_twice_returns_404 PASSED
+tests/test_companies_delete_restore.py::test_delete_without_scope_returns_403 PASSED
+tests/test_companies_delete_restore.py::test_restore_after_31_days_returns_409_and_keeps_deleted PASSED
+tests/test_companies_delete_restore.py::test_restore_after_29_days_succeeds PASSED
+tests/test_companies_delete_restore.py::test_restore_active_company_returns_409 PASSED
+tests/test_companies_delete_restore.py::test_restore_unknown_id_returns_404 PASSED
+tests/test_companies_delete_restore.py::test_restore_after_uscc_reused_returns_409 PASSED
+tests/test_companies_get.py::test_get_returns_company PASSED
+tests/test_companies_get.py::test_get_unknown_id_returns_404 PASSED
+tests/test_companies_get.py::test_get_from_another_org_returns_404 PASSED
+tests/test_companies_get.py::test_get_after_soft_delete_returns_404 PASSED
+tests/test_companies_get.py::test_get_without_read_scope_returns_403 PASSED
+tests/test_companies_get.py::test_get_with_malformed_uuid_returns_422 PASSED
+tests/test_companies_patch.py::test_patch_updates_writable_fields PASSED
+tests/test_companies_patch.py::test_patch_with_only_updated_at_is_noop PASSED
+tests/test_companies_patch.py::test_patch_with_stale_updated_at_returns_409_and_keeps_row PASSED
+tests/test_companies_patch.py::test_patch_readonly_fields_return_422[lifecycle_status-dormant] PASSED
+tests/test_companies_patch.py::test_patch_readonly_fields_return_422[health_score-88] PASSED
+tests/test_companies_patch.py::test_patch_readonly_fields_return_422[health_score_at-2026-05-01T09:00:00] PASSED
+tests/test_companies_patch.py::test_patch_null_name_returns_422 PASSED
+tests/test_companies_patch.py::test_patch_other_org_returns_404 PASSED
+tests/test_companies_patch.py::test_patch_to_duplicate_uscc_returns_409 PASSED
+tests/test_companies_patch.py::test_patch_without_write_scope_returns_403 PASSED
+tests/test_error_contract.py::test_404_envelope PASSED
+tests/test_error_contract.py::test_409_envelope PASSED
+tests/test_error_contract.py::test_422_envelope PASSED
+tests/test_error_contract.py::test_401_envelope PASSED
+tests/test_error_contract.py::test_403_envelope PASSED
+tests/test_health_score.py::test_health_score_written_by_service_caller PASSED
+tests/test_health_score.py::test_health_score_rejects_user_caller PASSED
+tests/test_health_score.py::test_health_score_out_of_range_returns_422[-1] PASSED
+tests/test_health_score.py::test_health_score_out_of_range_returns_422[101] PASSED
+tests/test_health_score.py::test_health_score_out_of_range_returns_422[1000] PASSED
+tests/test_health_score.py::test_health_score_out_of_range_returns_422[high] PASSED
+tests/test_health_score.py::test_health_score_unknown_company_returns_404 PASSED
+tests/test_health_score.py::test_health_score_without_scope_returns_403 PASSED
+
+---------- coverage: platform win32, python 3.11.9-final-0 -----------
+Name                                  Stmts   Miss  Cover   Missing
+-------------------------------------------------------------------
+app\crm\api\companies.py                 41      0   100%
+app\crm\services\company_service.py     102     15    85%   96-100, 137-141, 193-197
+-------------------------------------------------------------------
+TOTAL                                   143     15    90%
+
+Required test coverage of 80% reached. Total coverage: 89.51%
+
+============================= 44 passed in 47.83s =============================
+[exit code: 0]

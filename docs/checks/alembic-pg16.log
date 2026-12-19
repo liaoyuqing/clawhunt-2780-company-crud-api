@@ -1,0 +1,31 @@
+# PostgreSQL 16 migration evidence
+# captured: 2026-12-19T20:44:42+08:00
+# Environment: CRM_DATABASE_URL pointed at a dedicated, freshly created empty schema of the PostgreSQL 16 test instance; credentials and address redacted.
+
+$ python -m alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, create companies table with the platform-wide column convention
+[exit code: 0]
+
+$ python scripts/pg16_semantics_check.py
+select version() -> PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_schema() -> crm2780_pg16
+tables -> ['alembic_version', 'companies']
+alembic_version -> ['0001']
+companies_columns -> ['id', 'org_id', 'site_id', 'name', 'short_name', 'uscc', 'industry_code', 'staff_size', 'owner_user_id', 'lifecycle_status', 'health_score', 'health_score_at', 'created_at', 'created_by', 'updated_at', 'deleted_at']
+required_columns_missing -> []
+index -> CREATE UNIQUE INDEX companies_pkey ON crm2780_pg16.companies USING btree (id)
+index -> CREATE INDEX ix_companies_org_id ON crm2780_pg16.companies USING btree (org_id)
+index -> CREATE INDEX ix_companies_site_id ON crm2780_pg16.companies USING btree (site_id)
+index -> CREATE UNIQUE INDEX uq_companies_org_uscc_active ON crm2780_pg16.companies USING btree (org_id, uscc) WHERE (deleted_at IS NULL)
+partial_unique_index_deleted_at_is_null -> True
+companies_row_count -> 0
+probe_1_first_active_row_inserted -> OK
+probe_2_second_active_same_org_uscc -> rejected sqlstate=23505 constraint=uq_companies_org_uscc_active
+probe_3_soft_deleted_same_uscc_inserted -> OK
+probe_4_second_soft_deleted_same_uscc_inserted -> OK
+probe_5_active_same_uscc_other_org_inserted -> OK
+probe_residual_rows_after_rollback -> 0
+RESULT: PG16 SEMANTICS OK
+[exit code: 0]
